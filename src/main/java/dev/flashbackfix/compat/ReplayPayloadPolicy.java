@@ -1,10 +1,31 @@
 package dev.flashbackfix.compat;
 
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.resources.ResourceLocation;
+import net.neoforged.fml.loading.FMLPaths;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /** Defines payloads whose authoritative value belongs to the current replay connection. */
 public final class ReplayPayloadPolicy {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger("FlashbackNeoForgeFixed");
+    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+    private static final Path CONFIG_PATH =
+            FMLPaths.CONFIGDIR.get().resolve("flashback_neoforge_fixed.json");
+
+    private static final Set<ResourceLocation> MOD_RECORDING_EXCLUSIONS =
+            ConcurrentHashMap.newKeySet();
+    private static volatile Set<ResourceLocation> configuredRecordingExclusions = Set.of();
 
     private static final Set<ResourceLocation> CONNECTION_SCOPED = Set.of(
             // The replay server has no copy of the recorded player's Cobblemon storage. Reusing its
@@ -53,7 +74,73 @@ public final class ReplayPayloadPolicy {
         return TRANSIENT_CLIENT_EFFECTS.contains(id);
     }
 
+    /**
+     * Allows a mod to declare that one of its clientbound payloads has no replay-visible effect.
+     * Registrations are process-wide and are combined with the user's config on each recording.
+     * Payloads that carry world state must not be registered here.
+     */
+    public static void registerRecordingExclusion(ResourceLocation id) {
+        MOD_RECORDING_EXCLUSIONS.add(id);
+    }
+
+    /** Removes an exclusion previously registered through {@link #registerRecordingExclusion}. */
+    public static void unregisterRecordingExclusion(ResourceLocation id) {
+        MOD_RECORDING_EXCLUSIONS.remove(id);
+    }
+
+    /** True when this payload should be delivered live but omitted from newly made recordings. */
+    public static boolean isExcludedFromRecording(ResourceLocation id) {
+        return MOD_RECORDING_EXCLUSIONS.contains(id)
+                || configuredRecordingExclusions.contains(id);
+    }
+
+    /** Reloads user exclusions immediately before a recording begins. */
+    public static synchronized void reloadRecordingExclusions() {
+        if (Files.notExists(CONFIG_PATH)) {
+            try {
+                Files.createDirectories(CONFIG_PATH.getParent());
+                Files.writeString(CONFIG_PATH, GSON.toJson(new RecordingConfig()), StandardCharsets.UTF_8);
+            } catch (IOException exception) {
+                LOGGER.error("Unable to create recording payload config {}", CONFIG_PATH, exception);
+                configuredRecordingExclusions = Set.of();
+                return;
+            }
+        }
+
+        try {
+            RecordingConfig config = GSON.fromJson(
+                    Files.readString(CONFIG_PATH, StandardCharsets.UTF_8), RecordingConfig.class);
+            if (config == null || config.ignoredCustomPayloads == null) {
+                configuredRecordingExclusions = Set.of();
+                return;
+            }
+
+            Set<ResourceLocation> parsed = ConcurrentHashMap.newKeySet();
+            for (String value : config.ignoredCustomPayloads) {
+                ResourceLocation id = value == null ? null : ResourceLocation.tryParse(value);
+                if (id == null) {
+                    LOGGER.warn("Ignoring invalid custom payload id in {}: {}", CONFIG_PATH, value);
+                } else {
+                    parsed.add(id);
+                }
+            }
+            configuredRecordingExclusions = Set.copyOf(parsed);
+            if (!parsed.isEmpty()) {
+                LOGGER.info("Loaded {} custom payload recording exclusion(s)", parsed.size());
+            }
+        } catch (RuntimeException | IOException exception) {
+            LOGGER.error("Unable to read recording payload config {}; keeping no user exclusions",
+                    CONFIG_PATH, exception);
+            configuredRecordingExclusions = Set.of();
+        }
+    }
+
     private static ResourceLocation id(String namespace, String path) {
         return ResourceLocation.fromNamespaceAndPath(namespace, path);
+    }
+
+    private static final class RecordingConfig {
+        @SuppressWarnings("unused")
+        private List<String> ignoredCustomPayloads = new ArrayList<>();
     }
 }

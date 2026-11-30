@@ -1,5 +1,6 @@
 package dev.flashbackfix.compat;
 
+import com.moulberry.flashback.Flashback;
 import com.moulberry.flashback.playback.ReplayServer;
 import dev.flashbackfix.action.ActionModdedPayload;
 import io.netty.buffer.ByteBuf;
@@ -47,6 +48,8 @@ public final class InboundPayloadCapture {
         if (payload == null
                 || Minecraft.getInstance().getSingleplayerServer() instanceof ReplayServer
                 || ReplayPayloadPolicy.isTransientClientEffect(payload.type().id())
+                || (Flashback.RECORDER != null
+                        && ReplayPayloadPolicy.isExcludedFromRecording(payload.type().id()))
                 || startIndex < 0
                 || endIndex <= startIndex
                 || endIndex > frame.writerIndex()) {

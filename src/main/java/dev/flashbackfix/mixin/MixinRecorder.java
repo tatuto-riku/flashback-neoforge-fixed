@@ -297,7 +297,8 @@ public class MixinRecorder {
             // the replay viewer permanently stuck in that wheel. Old recordings are protected by
             // the matching playback-side policy in ActionModdedPayload.
             if (ReplayPayloadPolicy.isTransientClientEffect(payload.type().id())
-                    || ReplayPayloadPolicy.isConnectionScoped(payload.type().id())) {
+                    || ReplayPayloadPolicy.isConnectionScoped(payload.type().id())
+                    || ReplayPayloadPolicy.isExcludedFromRecording(payload.type().id())) {
                 // The packet must still replace its queued placeholder. Merely returning here
                 // leaves it in Flashback's ordinary game-packet batch; Connector can encode that
                 // batch successfully, bypassing ActionModdedPayload's playback policy entirely.

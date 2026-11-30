@@ -31,6 +31,12 @@ rendering integrations.
 
 Sable, Create, Voxy, and the other supported integrations are optional.
 
+Mods can keep a clientbound custom payload that has no replay-visible effect out of new
+recordings by calling
+`ReplayPayloadPolicy.registerRecordingExclusion(ResourceLocation)`. Users can add payload IDs to
+`ignoredCustomPayloads` in `config/flashback_neoforge_fixed.json`; the file is reloaded whenever a
+recording starts. World-state payloads such as `lss:voxel_column` must not be excluded.
+
 When Simple Voice Chat is installed, Flashback's voice-chat plugin is registered with its
 NeoForge loader automatically. Voice recording is disabled by default and must be enabled in
 Flashback's config file before starting a recording: open `config/flashback/flashback.json`

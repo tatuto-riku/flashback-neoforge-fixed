@@ -109,6 +109,9 @@ public final class ModdedPayloadSnapshotCache {
         snapshot.sort(Comparator.comparingLong(CachedPayload::sequence));
         for (CachedPayload cached : snapshot) {
             ActionModdedPayload.EncodedPayload payload = cached.payload();
+            if (ReplayPayloadPolicy.isExcludedFromRecording(payload.id())) {
+                continue;
+            }
             tasks.add(writer -> ActionModdedSnapshotPayload.write(writer, payload));
         }
     }
