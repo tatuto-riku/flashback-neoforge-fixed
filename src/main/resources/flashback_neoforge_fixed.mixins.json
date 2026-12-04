@@ -74,6 +74,7 @@
     "MixinWindowSuperResolutionReplay"
   ],
   "client": [
+    "AccessorFlashbackTitleScreen",
     "MixinEditorHistorySetKeyframeTypeAdapter",
     "MixinFlashbackAeroKeyframeTypeAdapter",
     "MixinImmersiveVehiclesBuilderReplay",

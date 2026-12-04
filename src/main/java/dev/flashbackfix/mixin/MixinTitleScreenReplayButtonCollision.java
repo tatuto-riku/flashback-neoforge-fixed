@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Renderable;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
@@ -19,12 +20,16 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Keeps Flashback's replay-list button at its original slot when late-added icons collide. */
+/** Keeps Flashback's own replay-list button visible when title-menu layout mods move controls. */
 @Mixin(value = TitleScreen.class, priority = 500)
 public abstract class MixinTitleScreenReplayButtonCollision extends Screen {
 
     private static final String OPEN_REPLAYS_KEY = "flashback.open_replays";
+    private static final String SINGLEPLAYER_KEY = "menu.singleplayer";
+    private static final String MULTIPLAYER_KEY = "menu.multiplayer";
+    private static final String REALMS_KEY = "menu.online";
     private static final int MAX_SIDE_BUTTON_SIZE = 32;
+    private static final int SCREEN_MARGIN = 4;
 
     @Unique
     private FlashbackButton flashbackNeoForgeFixed$replayButton;
@@ -39,6 +44,9 @@ public abstract class MixinTitleScreenReplayButtonCollision extends Screen {
     private final Map<AbstractWidget, ButtonPlacement>
             flashbackNeoForgeFixed$relocatedTitleButtons = new IdentityHashMap<>();
 
+    @Unique
+    private boolean flashbackNeoForgeFixed$standardButtonRepairAttempted;
+
     private MixinTitleScreenReplayButtonCollision() {
         super(Component.empty());
     }
@@ -48,8 +56,11 @@ public abstract class MixinTitleScreenReplayButtonCollision extends Screen {
     @Inject(method = "init", at = @At("TAIL"))
     private void flashbackNeoForgeFixed$captureReplayButtonOrigin(CallbackInfo ci) {
         flashbackNeoForgeFixed$replayButton = null;
+        flashbackNeoForgeFixed$standardButtonRepairAttempted = false;
         flashbackNeoForgeFixed$relocatedTitleButtons.clear();
         flashbackNeoForgeFixed$findAndCaptureReplayButton();
+        flashbackNeoForgeFixed$repairFlashbackButtonCreation();
+        flashbackNeoForgeFixed$keepReplayButtonOnScreen();
     }
 
     @Inject(method = "tick", at = @At("TAIL"))
@@ -89,12 +100,15 @@ public abstract class MixinTitleScreenReplayButtonCollision extends Screen {
         if (flashbackNeoForgeFixed$replayButton == null
                 || !this.renderables.contains(flashbackNeoForgeFixed$replayButton)) {
             flashbackNeoForgeFixed$findAndCaptureReplayButton();
+            flashbackNeoForgeFixed$repairFlashbackButtonCreation();
         }
 
         FlashbackButton replayButton = flashbackNeoForgeFixed$replayButton;
         if (replayButton == null || !replayButton.visible) {
             return;
         }
+
+        flashbackNeoForgeFixed$keepReplayButtonOnScreen();
 
         List<AbstractWidget> sideButtons = new ArrayList<>();
 
@@ -184,16 +198,140 @@ public abstract class MixinTitleScreenReplayButtonCollision extends Screen {
     }
 
     @Unique
+    private void flashbackNeoForgeFixed$repairFlashbackButtonCreation() {
+        if (flashbackNeoForgeFixed$replayButton != null
+                || flashbackNeoForgeFixed$standardButtonRepairAttempted) {
+            return;
+        }
+        AccessorFlashbackTitleScreen flashbackTitleScreen =
+                (AccessorFlashbackTitleScreen) (Object) this;
+        List<AbstractWidget> normalMenuWidgets =
+                flashbackTitleScreen.flashbackNeoForgeFixed$getNormalMenuWidgets();
+
+        // The Broken Script's FANART layout can prevent Flashback's wrapper from observing the
+        // ordinary menu buttons. Rebuild the list from this init pass: retaining entries from a
+        // previous TitleScreen makes Flashback reject every candidate after returning from the
+        // replay list. Match only the three controls from createNormalMenuOptions so Options and
+        // Quit cannot pull the replay button down to the bottom row.
+        normalMenuWidgets.clear();
+        for (Renderable renderable : this.renderables) {
+            if (renderable instanceof Button button
+                    && !(button instanceof FlashbackButton)
+                    && button.visible
+                    && flashbackNeoForgeFixed$isNormalMenuButton(button)) {
+                normalMenuWidgets.add(button);
+            }
+        }
+
+        if (normalMenuWidgets.isEmpty()) {
+            // Some menu mods add their main controls after TitleScreen.init(). Leave the repair
+            // eligible so the tick/render fallback can try again once those controls exist.
+            return;
+        }
+
+        flashbackNeoForgeFixed$standardButtonRepairAttempted = true;
+        flashbackTitleScreen.flashbackNeoForgeFixed$createOrPositionOpenSelectReplayScreenButton(true);
+        flashbackNeoForgeFixed$findAndCaptureReplayButton();
+
+        // A layout may still be changing while init completes. If Flashback could not find a free
+        // slot yet, allow a later pass to rebuild the candidates from their settled positions.
+        if (flashbackNeoForgeFixed$replayButton == null) {
+            flashbackNeoForgeFixed$standardButtonRepairAttempted = false;
+        }
+    }
+
+    @Unique
+    private void flashbackNeoForgeFixed$keepReplayButtonOnScreen() {
+        FlashbackButton replayButton = flashbackNeoForgeFixed$replayButton;
+        if (replayButton == null) {
+            return;
+        }
+
+        boolean fitsOnScreen = fitsOnScreen(replayButton, replayButton.getX(), replayButton.getY());
+        boolean overlapsAnotherWidget =
+                flashbackNeoForgeFixed$overlapsVisibleWidgetAt(
+                        replayButton, replayButton.getX(), replayButton.getY());
+        if (fitsOnScreen && !overlapsAnotherWidget) {
+            return;
+        }
+
+        int maxX = Math.max(SCREEN_MARGIN, this.width - replayButton.getWidth() - SCREEN_MARGIN);
+        int maxY = Math.max(SCREEN_MARGIN, this.height - replayButton.getHeight() - SCREEN_MARGIN);
+        int preferredY = clamp(replayButton.getY(), SCREEN_MARGIN, maxY);
+        int[] candidateX = {
+            clamp(this.width / 2 + 104, SCREEN_MARGIN, maxX),
+            clamp(this.width / 2 - 104 - replayButton.getWidth(), SCREEN_MARGIN, maxX),
+            maxX,
+            SCREEN_MARGIN
+        };
+        int stepY = replayButton.getHeight() + SCREEN_MARGIN;
+
+        for (int x : candidateX) {
+            for (int slot = 0; slot <= 12; slot++) {
+                int[] candidateY = slot == 0
+                        ? new int[] {preferredY}
+                        : new int[] {preferredY + slot * stepY, preferredY - slot * stepY};
+                for (int y : candidateY) {
+                    if (!fitsOnScreen(replayButton, x, y)
+                            || flashbackNeoForgeFixed$overlapsVisibleWidgetAt(replayButton, x, y)) {
+                        continue;
+                    }
+                    replayButton.setPosition(x, y);
+                    flashbackNeoForgeFixed$replayButtonOriginX = x;
+                    flashbackNeoForgeFixed$replayButtonOriginY = y;
+                    return;
+                }
+            }
+        }
+
+        // Even on extremely crowded custom menus, visibility is more important than preserving
+        // an unusable position chosen by the layout mod.
+        replayButton.setPosition(clamp(replayButton.getX(), SCREEN_MARGIN, maxX), preferredY);
+        flashbackNeoForgeFixed$replayButtonOriginX = replayButton.getX();
+        flashbackNeoForgeFixed$replayButtonOriginY = replayButton.getY();
+    }
+
+    @Unique
+    private boolean flashbackNeoForgeFixed$overlapsVisibleWidgetAt(
+            AbstractWidget subject, int subjectX, int subjectY) {
+        for (Renderable renderable : this.renderables) {
+            if (renderable instanceof AbstractWidget other
+                    && other != subject
+                    && other.visible
+                    && overlapsAt(subject, subjectX, subjectY, other)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Unique
     private boolean fitsOnScreen(AbstractWidget widget, int x, int y) {
-        return x >= 0 && y >= 0
-                && x + widget.getWidth() <= this.width
-                && y + widget.getHeight() <= this.height;
+        return x >= SCREEN_MARGIN && y >= SCREEN_MARGIN
+                && x + widget.getWidth() <= this.width - SCREEN_MARGIN
+                && y + widget.getHeight() <= this.height - SCREEN_MARGIN;
+    }
+
+    @Unique
+    private static int clamp(int value, int min, int max) {
+        return Math.max(min, Math.min(value, max));
     }
 
     @Unique
     private static boolean flashbackNeoForgeFixed$isOpenReplaysButton(AbstractWidget widget) {
         return widget.getMessage().getContents() instanceof TranslatableContents translatable
                 && OPEN_REPLAYS_KEY.equals(translatable.getKey());
+    }
+
+    @Unique
+    private static boolean flashbackNeoForgeFixed$isNormalMenuButton(AbstractWidget widget) {
+        if (!(widget.getMessage().getContents() instanceof TranslatableContents translatable)) {
+            return false;
+        }
+        String key = translatable.getKey();
+        return SINGLEPLAYER_KEY.equals(key)
+                || MULTIPLAYER_KEY.equals(key)
+                || REALMS_KEY.equals(key);
     }
 
     @Unique
