@@ -110,7 +110,7 @@ public class MixinClientPacketListenerSableRiding {
         ClientLevel level = Minecraft.getInstance().level;
         ReplayDeferredEntityPayloads.onAddEntity(packet.getId());
         if (FlashbackNeoForgeFixed.isSableLoaded && level != null) {
-            SableReplayRidingCompat.onAddEntity(level, packet.getId());
+            SableReplayRidingCompat.onAddEntity(level, packet);
         }
     }
 

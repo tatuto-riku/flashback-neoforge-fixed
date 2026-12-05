@@ -7,7 +7,7 @@
 
 Compatibility fixes for running [Flashback](https://modrinth.com/mod/flashback) on
 NeoForge 1.21.1 through Sinytra Connector. The mod preserves modded packets and replay
-snapshot state, with additional compatibility for Create, Sable-based sub-levels,
+snapshot state, with additional compatibility for Create, Sable-based sub-levels and Loconautics,
 Create: Aeronautics, Create: Cosmonautics, Immersive Vehicles, Voxy, and several
 rendering integrations.
 

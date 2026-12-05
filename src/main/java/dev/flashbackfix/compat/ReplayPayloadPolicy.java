@@ -48,6 +48,12 @@ public final class ReplayPayloadPolicy {
             // close event therefore has no matching server packet to record; replaying the open
             // response would leave the viewer trapped in the menu for the rest of playback.
             id("cobblemon", "interact_pokemon_ui"),
+            // Loconautics' mount response switches the physical client's key bindings into train
+            // control mode. Replaying it steals WASD from Flashback's free camera even though the
+            // replay viewer never initiated that interaction. The station prompt is the matching
+            // short-lived HUD effect and likewise carries no persistent train state.
+            id("loconautics", "analog_controller_mount"),
+            id("loconautics", "analog_controller_station_prompt"),
             id("sablecleanup", "open_sable_list"),
             id("sablecleanup", "diagram_too_large"),
             id("sablecleanup", "diagram_data"),

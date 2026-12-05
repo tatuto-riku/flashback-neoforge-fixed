@@ -4,6 +4,8 @@ import com.moulberry.flashback.playback.ReplayServer;
 import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.api.entity.EntitySubLevelUtil;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
+import dev.ryanhcode.sable.mixinterface.entity.entities_stick_sublevels.EntityStickExtension;
+import dev.ryanhcode.sable.mixinterface.entity.entity_sublevel_collision.EntityMovementExtension;
 import dev.ryanhcode.sable.mixinterface.entity.entities_stick_sublevels.packet_mixin.PacketActuallyInSubLevelExtension;
 import dev.ryanhcode.sable.sublevel.SubLevel;
 import java.util.Arrays;
@@ -13,6 +15,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.protocol.game.ClientboundSetPassengersPacket;
+import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 
@@ -48,7 +51,7 @@ public final class SableReplayRidingCompat {
         activeLevel = null;
     }
 
-    public static void onAddEntity(ClientLevel level, int entityId) {
+    public static void onAddEntity(ClientLevel level, ClientboundAddEntityPacket packet) {
         if (!isActive(level)) {
             return;
         }
@@ -58,7 +61,23 @@ public final class SableReplayRidingCompat {
         // pending. Never clear it here: doing so loses the only cross-boundary link at exactly the
         // moment the vehicle becomes resolvable. Explicit remove packets and level replacement are
         // the authoritative lifetime boundaries and already clear stale ids.
+        int entityId = packet.getId();
         Entity addedEntity = level.getEntity(entityId);
+        SubLevel packetSubLevel = Sable.HELPER.getContaining(
+                level, new Vec3(packet.getX(), packet.getY(), packet.getZ()));
+        if (addedEntity != null && packetSubLevel != null
+                && EntitySubLevelUtil.shouldKick(addedEntity)) {
+            // Sable projects a kickable entity's add-packet coordinate out of the remote plot, but
+            // does not establish its local anchor until a later movement packet. A stationary
+            // player on a Loconautics train may not have such a packet for several ticks (or at
+            // all), so the entity briefly follows ordinary world interpolation and then snaps onto
+            // the train. Establish the exact recorded plot anchor while the add packet is still
+            // available. Subsequent Sable movement packets update the same anchor normally.
+            ((EntityStickExtension) addedEntity).sable$setPlotPosition(
+                    new Vec3(packet.getX(), packet.getY(), packet.getZ()));
+            ((EntityMovementExtension) addedEntity).sable$setTrackingSubLevel(packetSubLevel);
+            EntitySubLevelUtil.setOldPosNoMovement(addedEntity);
+        }
         SubLevel subLevel = addedEntity == null ? null : Sable.HELPER.getContaining(addedEntity);
         if (subLevel != null) {
             DIRECT_PLOT_ENTITIES.put(entityId,
