@@ -9,6 +9,7 @@ import dev.flashbackfix.compat.ReplayCreateElevatorCompat;
 import dev.flashbackfix.compat.ReplayDeferredEntityPayloads;
 import dev.flashbackfix.compat.ModdedPayloadSnapshotCache;
 import dev.flashbackfix.compat.SableReplayRidingCompat;
+import dev.flashbackfix.compat.SimulatedPhysicsStaffReplayCompat;
 import dev.flashbackfix.compat.SmoothMovementReplayCompat;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -145,6 +146,13 @@ public class MixinClientPacketListenerSableRiding {
         ReplayDeferredEntityPayloads.reset();
         if (FlashbackNeoForgeFixed.isSableLoaded) {
             SableReplayRidingCompat.reset();
+        }
+    }
+
+    @Inject(method = "handleLogin", at = @At("RETURN"))
+    private void flashbackNeoForgeFixed$clearStaffOnReplayLogin(ClientboundLoginPacket packet, CallbackInfo ci) {
+        if (Minecraft.getInstance().getSingleplayerServer() instanceof ReplayServer) {
+            SimulatedPhysicsStaffReplayCompat.resetClientState();
         }
     }
 

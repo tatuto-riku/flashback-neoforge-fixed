@@ -162,6 +162,9 @@ public final class SableCompat {
             return false;
         }
         RECEIVED_REPLAY_SNAPSHOT_GENERATION.accumulateAndGet(generation, Math::max);
+        // Older snapshots may only contain the End's empty list, leaving a future
+        // Overworld drag active across a rewind. Reset before any replacement packets.
+        SimulatedPhysicsStaffReplayCompat.resetClientState();
         clearReplaySnapshotState(generation);
         return true;
     }

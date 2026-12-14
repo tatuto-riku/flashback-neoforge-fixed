@@ -20,7 +20,9 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.ConnectionProtocol;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
+import io.netty.buffer.Unpooled;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -85,7 +87,15 @@ public final class ModdedPayloadSnapshotCache {
             return;
         }
 
-        PayloadKey key = new PayloadKey(id, findLogicalTarget(payload));
+        // Staff updates replace the entire list for one dimension, even when empty.
+        // Both codecs begin with a dimension id. Read the frozen bytes so private fields
+        // in optional mods do not need to be opened for reflection.
+        Object target = switch (id.toString()) {
+            case "simulated:physics_staff_drag_sessions", "simulated:physics_staff_locks" ->
+                    staffDimension(encoded);
+            default -> findLogicalTarget(payload);
+        };
+        PayloadKey key = new PayloadKey(id, target);
         Long remainingBatches = findRemainingBatches(payload);
         if (remainingBatches != null) {
             captureBatch(key, encoded, remainingBatches);
@@ -209,6 +219,8 @@ public final class ModdedPayloadSnapshotCache {
         return namespace.equals("minecraft")
                 || namespace.equals("neoforge")
                 || namespace.equals("sable")
+                // A beam pulse expires locally. Only drag sessions persist across snapshots.
+                || "simulated:physics_staff_beam".equals(id.toString())
                 || namespace.equals("flashback")
                 || namespace.equals(FlashbackNeoForgeFixed.MODID)
                 // Every Immersive Vehicles packet shares this one channel. Treating it as a
@@ -256,6 +268,17 @@ public final class ModdedPayloadSnapshotCache {
         // A singleton key means the most recent packet of this type is the best generic snapshot
         // available. Entity-addressed records keep one value per entity via findEntityId.
         return payload.getClass().getName();
+    }
+
+    private static ResourceLocation staffDimension(ActionModdedPayload.EncodedPayload encoded) {
+        FriendlyByteBuf data = new FriendlyByteBuf(Unpooled.wrappedBuffer(encoded.data()));
+        try {
+            return data.readResourceLocation();
+        } catch (RuntimeException incompatibleCodec) {
+            return encoded.id();
+        } finally {
+            data.release();
+        }
     }
 
     private static UUID findUuidId(Object value) {

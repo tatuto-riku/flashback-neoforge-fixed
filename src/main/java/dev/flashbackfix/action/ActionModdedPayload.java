@@ -136,6 +136,13 @@ public class ActionModdedPayload implements Action {
         ConnectionProtocol protocol = buf.readEnum(ConnectionProtocol.class);
         ResourceLocation id = buf.readResourceLocation();
 
+        // Old snapshots cached one expired staff pulse per player. Preserve live pulses.
+        if ((trustedSnapshotBatch || replayServer.isProcessingSnapshot)
+                && "simulated:physics_staff_beam".equals(id.toString())) {
+            buf.skipBytes(buf.readableBytes());
+            return;
+        }
+
         // These packets are commands to mutate the original client's UI, not world state. New
         // recordings omit them at capture time, while this guard also repairs existing recordings
         // that already contain one in either their snapshot or timeline.

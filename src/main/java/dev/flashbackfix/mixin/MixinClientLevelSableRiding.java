@@ -1,10 +1,13 @@
 package dev.flashbackfix.mixin;
 
+import com.moulberry.flashback.playback.ReplayServer;
 import dev.flashbackfix.FlashbackNeoForgeFixed;
 import dev.flashbackfix.compat.ReplayAuthoritativeEntityCompat;
 import dev.flashbackfix.compat.ReplayCreateElevatorCompat;
 import dev.flashbackfix.compat.ReplayDeferredEntityPayloads;
 import dev.flashbackfix.compat.SableReplayRidingCompat;
+import dev.flashbackfix.compat.SimulatedPhysicsStaffReplayCompat;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -33,6 +36,9 @@ public class MixinClientLevelSableRiding {
         ReplayAuthoritativeEntityCompat.reset();
         ReplayCreateElevatorCompat.reset();
         ReplayDeferredEntityPayloads.reset();
+        if (Minecraft.getInstance().getSingleplayerServer() instanceof ReplayServer) {
+            SimulatedPhysicsStaffReplayCompat.resetClientState();
+        }
         if (FlashbackNeoForgeFixed.isSableLoaded) {
             SableReplayRidingCompat.reset();
         }
