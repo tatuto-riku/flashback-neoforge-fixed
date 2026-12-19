@@ -54,6 +54,11 @@ public final class ReplayPayloadPolicy {
             // short-lived HUD effect and likewise carries no persistent train state.
             id("loconautics", "analog_controller_mount"),
             id("loconautics", "analog_controller_station_prompt"),
+            // Sable sends this to the joining/respawning player only, to pin them to a sub-level
+            // until it loads. Delivered during playback it freezes Flashback's free camera instead:
+            // LocalPlayer.tick is skipped (no movement, mouse look still works) and the viewer is
+            // then teleported onto the recorded sub-level anchor.
+            id("sable", "freeze_player"),
             id("sablecleanup", "open_sable_list"),
             id("sablecleanup", "diagram_too_large"),
             id("sablecleanup", "diagram_data"),

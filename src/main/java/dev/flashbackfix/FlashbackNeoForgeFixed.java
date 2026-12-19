@@ -21,7 +21,17 @@ public class FlashbackNeoForgeFixed {
     public FlashbackNeoForgeFixed() {
         // Flashback (and its action system) only exists on the client; guard in case this mod is
         // ever present without it, or on a dedicated server.
-        if (FMLEnvironment.dist == Dist.CLIENT && isFlashbackLoaded()) {
+        if (FMLEnvironment.dist != Dist.CLIENT || !FlashbackMixinPlugin.hasReplayClasses()) {
+            return;
+        }
+
+        ClientActions.register();
+        isSableLoaded = isClassPresent("dev.ryanhcode.sable.api.sublevel.SubLevelContainer");
+    }
+
+    // Keep Flashback types out of the entry point's verification path.
+    private static final class ClientActions {
+        static void register() {
             ActionRegistry.register(ActionModdedPayload.INSTANCE);
             ActionRegistry.register(ActionModdedPayloadV2.INSTANCE);
             ActionRegistry.register(ActionModdedSnapshotPayload.INSTANCE);
@@ -29,17 +39,11 @@ public class FlashbackNeoForgeFixed {
             ActionRegistry.register(ActionForwardedGamePacket.INSTANCE);
             ActionRegistry.register(ActionForwardedModdedPayload.INSTANCE);
         }
-
-        isSableLoaded = isClassPresent("dev.ryanhcode.sable.api.sublevel.SubLevelContainer");
-    }
-
-    private static boolean isFlashbackLoaded() {
-        return isClassPresent("com.moulberry.flashback.action.ActionRegistry");
     }
 
     private static boolean isClassPresent(String name) {
         try {
-            Class.forName(name);
+            Class.forName(name, false, FlashbackNeoForgeFixed.class.getClassLoader());
             return true;
         } catch (ClassNotFoundException e) {
             return false;

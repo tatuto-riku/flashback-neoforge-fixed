@@ -13,6 +13,8 @@ logoBlur=true
 
 [[mixins]]
 config="${mod_id}.mixins.json"
+# Connector exposes Flashback under its Fabric mod id before FML registers mixins.
+requiredMods=["flashback"]
 
 [[dependencies.${mod_id}]]
     modId="neoforge"

@@ -2,8 +2,9 @@
   "required": true,
   "minVersion": "0.8",
   "package": "dev.flashbackfix.mixin",
+  "plugin": "dev.flashbackfix.FlashbackMixinPlugin",
   "compatibilityLevel": "JAVA_21",
-  "mixins": [
+  "client": [
     "AccessorSynchedEntityData",
     "AccessorServerCommonPacketListener",
     "AccessorEntityInterpolation",
@@ -71,9 +72,7 @@
     "MixinVoxySerialization",
     "MixinVoxyRenderSystemOcclusionGate",
     "MixinVssReplayCamera",
-    "MixinWindowSuperResolutionReplay"
-  ],
-  "client": [
+    "MixinWindowSuperResolutionReplay",
     "AccessorFlashbackTitleScreen",
     "MixinEditorHistorySetKeyframeTypeAdapter",
     "MixinFlashbackAeroKeyframeTypeAdapter",
