@@ -43,6 +43,7 @@
     "MixinRocketnauticsDeepSpaceHelper",
     "MixinReplayUISuperResolution",
     "MixinReplayUILoadFont",
+    "MixinPlayerChunkSenderBackpressure",
     "MixinPlayerListReplayHooks",
     "MixinReplayConfigurationPacketHandler",
     "MixinReplayChunkCacheLazy",
