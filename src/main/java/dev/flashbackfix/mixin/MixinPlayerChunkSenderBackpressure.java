@@ -1,17 +1,22 @@
 package dev.flashbackfix.mixin;
 
+import dev.flashbackfix.compat.ReplayChunkSectionSize;
 import net.minecraft.network.Connection;
-import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.PlayerChunkSender;
-import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.server.level.ChunkMap;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.chunk.LevelChunk;
-import net.minecraft.world.level.chunk.LevelChunkSection;
+import java.util.ArrayList;
+import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
  * Bounds the chunk-send path that otherwise exhausts the heap during Flashback replays.
@@ -25,19 +30,18 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  *   buffer (observed at ~2.1 GB on a single IO thread). We stop sending a batch while the
  *   connection's channel is above its write-buffer high-water mark, so the queue drains before more
  *   chunks are queued.</li>
- *   <li><b>Oversized chunk buffers.</b> {@link ClientboundLevelChunkWithLightPacket} sizes its
- *   buffer from {@code calculateChunkSize} with no upper bound (only the read-side constructor caps
- *   at 2 MB). Modpack chunks with large palettes / block-entity tags can produce ~1 GB buffers. We
- *   skip chunks whose serialized size exceeds {@link #FLASHBACK_NEOFORGE_FIXED$MAX_CHUNK_PACKET_BYTES}
- *   so a single pathological chunk cannot dominate the heap.</li>
+ *   <li><b>Oversized chunk buffers.</b> Suspicious section size estimates are checked against
+ *   bounded wire encoding before sending. Only chunks that fail this check are omitted.</li>
  * </ol>
  *
- * <p>Skipped chunks are simply not sent this tick; they remain pending in the chunk map and will be
- * retried on a later send. This trades a minor visual gap for heap stability.</p>
+ * <p>Vanilla removes collected chunks from the pending set. Oversized chunks are omitted from
+ * the returned batch and are not retried automatically. They require a fresh tracking request
+ * after the underlying chunk data has been corrected.</p>
  */
 @Mixin(PlayerChunkSender.class)
 public abstract class MixinPlayerChunkSenderBackpressure {
-    private static final int FLASHBACK_NEOFORGE_FIXED$MAX_CHUNK_PACKET_BYTES = 8 * 1024 * 1024;
+    @Unique private static final Logger FLASHBACK_NEOFORGE_FIXED$LOGGER =
+            LoggerFactory.getLogger("FlashbackNeoForgeFixed");
 
     @Inject(method = "sendNextChunks", at = @At("HEAD"), cancellable = true)
     private void flashbackNeoForgeFixed$stopWhenChannelBackedUp(ServerPlayer player, CallbackInfo ci) {
@@ -47,16 +51,28 @@ public abstract class MixinPlayerChunkSenderBackpressure {
         }
     }
 
-    @Inject(method = "sendChunk", at = @At("HEAD"), cancellable = true)
-    private static void flashbackNeoForgeFixed$skipOversizedChunk(
-            ServerGamePacketListenerImpl packetListener, ServerLevel level, LevelChunk chunk, CallbackInfo ci
-    ) {
-        int size = 0;
-        for (LevelChunkSection section : chunk.getSections()) {
-            size += section.getSerializedSize();
+    @Inject(method = "collectChunksToSend", at = @At("RETURN"), cancellable = true)
+    private void flashbackNeoForgeFixed$filterOversizedChunks(
+            ChunkMap chunkMap, ChunkPos center, CallbackInfoReturnable<List<LevelChunk>> cir) {
+        List<LevelChunk> chunks = cir.getReturnValue();
+        List<LevelChunk> filtered = null;
+        for (int i = 0; i < chunks.size(); i++) {
+            LevelChunk chunk = chunks.get(i);
+            // Some modded palettes report enormous sizes while writing a normal-sized section.
+            // Check the bounded wire encoding before deciding to omit the chunk.
+            if (ReplayChunkSectionSize.checkedSize(chunk) < 0) {
+                if (filtered == null) {
+                    filtered = new ArrayList<>(chunks.subList(0, i));
+                }
+                FLASHBACK_NEOFORGE_FIXED$LOGGER.warn(
+                        "Omitting chunk {} whose section encoding failed the size check",
+                        chunk.getPos());
+            } else if (filtered != null) {
+                filtered.add(chunk);
+            }
         }
-        if (size > FLASHBACK_NEOFORGE_FIXED$MAX_CHUNK_PACKET_BYTES) {
-            ci.cancel();
+        if (filtered != null) {
+            cir.setReturnValue(filtered);
         }
     }
 }

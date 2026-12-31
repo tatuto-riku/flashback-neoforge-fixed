@@ -44,6 +44,13 @@ public final class ModdedPayloadSnapshotCache {
     private static final String IMMERSIVE_VEHICLES_CHANNEL = "mts:main";
     private static final String POWERGRID_CHANNEL = "powergrid:s2c";
     private static final Map<PayloadKey, CachedPayload> LATEST = new LinkedHashMap<>();
+    // Immersive Paintings sends images in numbered segments and can split its painting list.
+    // Each fragment is needed to reconstruct the client-side state.
+    private static final Map<PaintingImageKey, PaintingImageParts> PAINTING_IMAGES =
+            new LinkedHashMap<>();
+    private static final List<CachedPayload> PAINTING_LIST = new ArrayList<>();
+    private static long paintingImageBytes;
+    private static final long MAX_PAINTING_IMAGE_BYTES = 256L * 1024 * 1024;
     /**
      * Some protocols build one logical state from an ordered packet series rather than replacing it
      * with one last-known value. Create's full rail graph is the important example: the first packet
@@ -63,6 +70,9 @@ public final class ModdedPayloadSnapshotCache {
 
     public static synchronized void reset() {
         LATEST.clear();
+        PAINTING_IMAGES.clear();
+        PAINTING_LIST.clear();
+        paintingImageBytes = 0;
         CREATE_RAIL_GRAPHS.clear();
         COMPLETED_BATCHES.clear();
         BUILDING_BATCHES.clear();
@@ -84,6 +94,9 @@ public final class ModdedPayloadSnapshotCache {
         }
 
         if (CREATE_RAIL_GRAPH_SYNC.equals(id.toString()) && captureCreateRailGraph(payload, encoded)) {
+            return;
+        }
+        if (captureImmersivePainting(id, encoded)) {
             return;
         }
 
@@ -110,13 +123,24 @@ public final class ModdedPayloadSnapshotCache {
     }
 
     public static synchronized void appendSnapshotTasks(List<Consumer<ReplayWriter>> tasks) {
-        if (LATEST.isEmpty() && CREATE_RAIL_GRAPHS.isEmpty() && COMPLETED_BATCHES.isEmpty()) {
+        if (LATEST.isEmpty() && CREATE_RAIL_GRAPHS.isEmpty() && COMPLETED_BATCHES.isEmpty()
+                && PAINTING_IMAGES.isEmpty() && PAINTING_LIST.isEmpty()) {
             return;
         }
         List<CachedPayload> snapshot = new ArrayList<>(LATEST.values());
         CREATE_RAIL_GRAPHS.values().forEach(snapshot::addAll);
         COMPLETED_BATCHES.values().forEach(snapshot::addAll);
+        snapshot.addAll(PAINTING_LIST);
         snapshot.sort(Comparator.comparingLong(CachedPayload::sequence));
+        // Register painting metadata before delivering image responses, even if the original
+        // connection received an image before a later metadata update.
+        for (PaintingImageParts image : PAINTING_IMAGES.values()) {
+            if (image.parts.size() == image.total) {
+                for (int segment = 0; segment < image.total; segment++) {
+                    snapshot.add(image.parts.get(segment));
+                }
+            }
+        }
         for (CachedPayload cached : snapshot) {
             ActionModdedPayload.EncodedPayload payload = cached.payload();
             if (ReplayPayloadPolicy.isExcludedFromRecording(payload.id())) {
@@ -125,6 +149,67 @@ public final class ModdedPayloadSnapshotCache {
             tasks.add(writer -> ActionModdedSnapshotPayload.write(writer, payload));
         }
     }
+
+    /** Preserve the complete ordered image segments and painting-list updates from the server. */
+    private static boolean captureImmersivePainting(ResourceLocation id,
+            ActionModdedPayload.EncodedPayload encoded) {
+        if (!id.getNamespace().equals("immersive_paintings")) return false;
+        if (id.getPath().equals("painting_list")) {
+            byte[] bytes = encoded.data();
+            if (bytes.length == 0) return true;
+            // PaintingSyncPayload writes its clear flag after the map.
+            if (bytes[bytes.length - 1] != 0) PAINTING_LIST.clear();
+            PAINTING_LIST.add(new CachedPayload(++sequence, encoded));
+            if (PAINTING_LIST.size() == 8192) {
+                LOGGER.warn("Immersive Paintings list has accumulated 8192 updates without a reset");
+            }
+            return true;
+        }
+        if (!id.getPath().equals("image_response")) return false;
+        FriendlyByteBuf data = new FriendlyByteBuf(Unpooled.wrappedBuffer(encoded.data()));
+        try {
+            ResourceLocation image = data.readResourceLocation();
+            boolean thumbnail = data.readBoolean();
+            int length = data.readVarInt();
+            if (length < 0 || length > data.readableBytes() - 8) return true;
+            data.skipBytes(length);
+            int segment = data.readInt();
+            int total = data.readInt();
+            if (segment < 0 || total < 1 || segment >= total || total > 4096) return true;
+            PaintingImageKey key = new PaintingImageKey(image, thumbnail);
+            PaintingImageParts imageParts = PAINTING_IMAGES.get(key);
+            if (imageParts != null && (segment == 0 || imageParts.total != total)) {
+                for (CachedPayload part : imageParts.parts.values()) paintingImageBytes -= part.payload().data().length;
+                PAINTING_IMAGES.remove(key);
+                imageParts = null;
+            }
+            if (imageParts == null) {
+                imageParts = new PaintingImageParts(total, new LinkedHashMap<>());
+                PAINTING_IMAGES.put(key, imageParts);
+            }
+            CachedPayload previous = imageParts.parts.put(segment, new CachedPayload(++sequence, encoded));
+            if (previous != null) paintingImageBytes -= previous.payload().data().length;
+            paintingImageBytes += encoded.data().length;
+            while (paintingImageBytes > MAX_PAINTING_IMAGE_BYTES && !PAINTING_IMAGES.isEmpty()) {
+                var oldest = PAINTING_IMAGES.entrySet().iterator();
+                var removed = oldest.next();
+                for (CachedPayload part : removed.getValue().parts.values()) {
+                    paintingImageBytes -= part.payload().data().length;
+                }
+                oldest.remove();
+                LOGGER.warn("Evicting cached Immersive Paintings image {} after reaching the memory limit",
+                        removed.getKey().image());
+            }
+        } catch (RuntimeException exception) {
+            LOGGER.warn("Could not cache Immersive Paintings image response: {}", exception.toString());
+        } finally {
+            data.release();
+        }
+        return true;
+    }
+
+    private record PaintingImageKey(ResourceLocation image, boolean thumbnail) {}
+    private record PaintingImageParts(int total, Map<Integer, CachedPayload> parts) {}
 
     /**
      * Retains the complete current Create graph transaction. A full-wipe packet starts a new base;

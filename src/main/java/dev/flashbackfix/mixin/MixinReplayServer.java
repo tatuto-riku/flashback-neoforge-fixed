@@ -11,6 +11,7 @@ import dev.flashbackfix.ext.ReplayServerComplexSpawnExt;
 import dev.flashbackfix.ext.ReplayServerPowerGridExt;
 import dev.flashbackfix.ext.ReplayServerRegistryExt;
 import dev.flashbackfix.compat.ReplayRegistryCompat;
+import dev.flashbackfix.compat.ReplayBlockPaletteRemap;
 import dev.flashbackfix.compat.ReplayChunkBlockEntityLoadScope;
 import dev.flashbackfix.compat.SableCompat;
 import dev.flashbackfix.compat.VoxyReplayCompat;
@@ -83,6 +84,11 @@ public class MixinReplayServer implements ReplayServerComplexSpawnExt, ReplaySer
         Map<ResourceLocation, RegistrySnapshot> current =
                 RegistryManager.takeSnapshot(RegistryManager.SnapshotType.SYNC_TO_CLIENT);
         for (var entry : snapshots.entrySet()) {
+            // Remapping blocks clears NeoForge's shared block-state ID map while replay chunks
+            // still hold live BlockState instances. Keep this registry stable across seeks.
+            if (ReplayRegistryCompat.mustPreserveLiveRegistry(entry.getKey())) {
+                continue;
+            }
             boolean invalidIds = entry.getValue().getIds().int2ObjectEntrySet().stream()
                     .anyMatch(id -> id.getIntKey() < 0 || id.getValue() == null);
             if (invalidIds) {
@@ -133,6 +139,7 @@ public class MixinReplayServer implements ReplayServerComplexSpawnExt, ReplaySer
 
     @Inject(method = "stopServer", at = @At("TAIL"))
     private void flashbackNeoForgeFixed$restoreLocalRegistryOrder(CallbackInfo ci) {
+        ReplayBlockPaletteRemap.clear((ReplayServer) (Object) this);
         RegistryManager.revertToFrozen();
     }
 

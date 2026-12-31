@@ -199,8 +199,12 @@ public class ActionModdedPayload implements Action {
         // Flashback's server-side entity, plus old action formats that need the safety inspection
         // below. Everything else is forwarded from the immutable recording bytes.
         boolean advancedEntitySpawn = id.equals(AdvancedAddEntityPayload.TYPE.id());
+        // Create's train codec casts a registry-resolved block to AbstractBogeyBlock. Old
+        // recordings can contain a raw block ID from a different registry order. Forwarding
+        // such a packet disconnects the client on decode, so validate it before sending.
+        boolean validateTrain = "create".equals(id.getNamespace()) && "add_train".equals(id.getPath());
         CustomPacketPayload payload = null;
-        if (advancedEntitySpawn || legacy
+        if (advancedEntitySpawn || validateTrain || legacy
                 || (replayServer.isProcessingSnapshot && !trustedSnapshotBatch)) {
             payload = decodeForReplay(codec, buf, encodedBytes, id, protocol);
             if (payload == null) {
