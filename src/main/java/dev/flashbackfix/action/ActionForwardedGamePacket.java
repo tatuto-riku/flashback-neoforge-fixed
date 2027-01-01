@@ -4,14 +4,25 @@ import com.moulberry.flashback.action.Action;
 import com.moulberry.flashback.io.ReplayWriter;
 import com.moulberry.flashback.playback.ReplayServer;
 import dev.flashbackfix.ext.ReplayServerCatchupExt;
+import dev.flashbackfix.compat.ReplayBlockPaletteRemap;
+import dev.flashbackfix.compat.ForwardedChunkPaletteCheck;
+import dev.flashbackfix.mixin.AccessorReplayChunkPacketData;
+import dev.flashbackfix.mixin.AccessorReplaySectionBlocksUpdate;
 import io.netty.buffer.ByteBuf;
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.GameProtocols;
+import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
+import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
+import net.minecraft.network.protocol.game.ClientboundSectionBlocksUpdatePacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.state.BlockState;
 
 /**
  * Records an ordinary vanilla game packet and, on playback, sends it straight to whichever players
@@ -55,6 +66,7 @@ public class ActionForwardedGamePacket implements Action {
     @Override
     public void handle(ReplayServer replayServer, RegistryFriendlyByteBuf buf) {
         Packet<? super ClientGamePacketListener> packet = codecFor(buf).decode(buf);
+        packet = translateForwardedBlocks(replayServer, packet);
         var viewers = replayServer.getReplayViewers();
         if (replayServer.isProcessingSnapshot || viewers.isEmpty()) {
             // A replay seek processes StartTracking, plot chunks, Finalize, direct entity spawns and
@@ -75,6 +87,44 @@ public class ActionForwardedGamePacket implements Action {
         for (ServerPlayer viewer : viewers) {
             viewer.connection.send(packet);
         }
+    }
+
+    /** Plot packets bypass ReplayGamePacketHandler, so translate them before forwarding. */
+    private static Packet<? super ClientGamePacketListener> translateForwardedBlocks(
+            ReplayServer server, Packet<? super ClientGamePacketListener> packet) {
+        if (packet instanceof ClientboundLevelChunkWithLightPacket chunk) {
+            var level = Minecraft.getInstance().level;
+            if (level == null) return packet;
+            FriendlyByteBuf original = chunk.getChunkData().getReadBuffer();
+            FriendlyByteBuf translated = null;
+            try {
+                if (ForwardedChunkPaletteCheck.preferOriginal(server, chunk, original,
+                        level.getMinSection(), level.getSectionsCount())) {
+                    return packet;
+                }
+                translated = ReplayBlockPaletteRemap.translate(server, level.getSectionsCount(),
+                        new ChunkPos(chunk.getX(), chunk.getZ()), original);
+                if (translated != null) {
+                    byte[] bytes = new byte[translated.readableBytes()];
+                    translated.readBytes(bytes);
+                    ((AccessorReplayChunkPacketData) (Object) chunk.getChunkData())
+                            .flashbackNeoForgeFixed$setBuffer(bytes);
+                }
+            } finally {
+                original.release();
+                if (translated != null) translated.release();
+            }
+        } else if (packet instanceof ClientboundBlockUpdatePacket update) {
+            return new ClientboundBlockUpdatePacket(update.getPos(),
+                    ReplayBlockPaletteRemap.translateState(server, update.getBlockState()));
+        } else if (packet instanceof ClientboundSectionBlocksUpdatePacket update) {
+            BlockState[] states = ((AccessorReplaySectionBlocksUpdate) (Object) update)
+                    .flashbackNeoForgeFixed$getStates();
+            for (int i = 0; i < states.length; i++) {
+                states[i] = ReplayBlockPaletteRemap.translateState(server, states[i]);
+            }
+        }
+        return packet;
     }
 
     private static StreamCodec<ByteBuf, Packet<? super ClientGamePacketListener>> codecFor(RegistryFriendlyByteBuf buf) {

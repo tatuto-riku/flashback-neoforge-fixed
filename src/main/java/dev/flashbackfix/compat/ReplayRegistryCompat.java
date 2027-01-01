@@ -27,6 +27,17 @@ public final class ReplayRegistryCompat {
 
     private static final Logger LOGGER = LoggerFactory.getLogger("FlashbackNeoForgeFixed");
     private static final Set<String> BASE_NAMESPACES = Set.of("minecraft", "brigadier");
+    public static final ResourceLocation BLOCK_REGISTRY = ResourceLocation.withDefaultNamespace("block");
+
+    /**
+     * NeoForge clears the block-state ID map when the block registry is remapped. Flashback
+     * shares that map with the running client and server, and a replay remap can leave existing
+     * chunk palettes referring to states no longer present in it. Keep the live block registry
+     * stable for the entire playback session.
+     */
+    public static boolean mustPreserveLiveRegistry(ResourceLocation registryName) {
+        return BLOCK_REGISTRY.equals(registryName);
+    }
     private static final Method APPLY_SNAPSHOT = findApplySnapshot();
 
     private ReplayRegistryCompat() {
@@ -104,6 +115,9 @@ public final class ReplayRegistryCompat {
 
         for (var metadataEntry : metadata.namespacesForRegistries.entrySet()) {
             ResourceLocation registryName = ResourceLocation.tryParse(metadataEntry.getKey());
+            if (mustPreserveLiveRegistry(registryName)) {
+                continue;
+            }
             RegistrySnapshot currentSnapshot = registryName == null ? null : current.get(registryName);
             Registry<?> registry = registryName == null ? null : BuiltInRegistries.REGISTRY.get(registryName);
             if (currentSnapshot == null || registry == null) {

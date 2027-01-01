@@ -2,9 +2,12 @@ package dev.flashbackfix.mixin;
 
 import com.moulberry.flashback.playback.ReplayGamePacketHandler;
 import com.moulberry.flashback.playback.ReplayServer;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import dev.flashbackfix.compat.CreateContraptionSnapshotCompat;
 import dev.flashbackfix.compat.PowerGridReplayCompat;
 import dev.flashbackfix.compat.ReplayComplexSpawnPairing;
+import dev.flashbackfix.compat.ReplayBlockPaletteRemap;
 import dev.flashbackfix.ext.ReplayGamePacketHandlerComplexSpawnExt;
 import dev.flashbackfix.ext.ReplayGamePacketHandlerPowerGridExt;
 import dev.flashbackfix.ext.ReplayServerCatchupExt;
@@ -19,6 +22,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.protocol.Packet;
@@ -35,6 +40,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.neoforged.neoforge.entity.IEntityWithComplexSpawn;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -398,6 +404,19 @@ public class MixinReplayGamePacketHandler implements ReplayGamePacketHandlerComp
                                                         pos.immutable(), type, tag.copy()));
                     }
                 });
+    }
+
+    @WrapOperation(method = "handleLevelChunkWithLight", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/world/level/chunk/LevelChunk;replaceWithPacketData(Lnet/minecraft/network/FriendlyByteBuf;Lnet/minecraft/nbt/CompoundTag;Ljava/util/function/Consumer;)V"))
+    private void flashbackNeoForgeFixed$translateRecordedBlockStates(LevelChunk chunk,
+            FriendlyByteBuf buffer, CompoundTag heightmaps, Consumer<?> blockEntities,
+            Operation<Void> original) {
+        FriendlyByteBuf translated = ReplayBlockPaletteRemap.translate(this.replayServer, chunk, buffer);
+        try {
+            original.call(chunk, translated == null ? buffer : translated, heightmaps, blockEntities);
+        } finally {
+            if (translated != null) translated.release();
+        }
     }
 
     // Chunk snapshots already contain each client block entity's exact update tag. Flashback loads

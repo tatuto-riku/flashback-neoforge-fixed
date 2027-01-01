@@ -1,8 +1,10 @@
+
 plugins {
     id 'java-library'
     id 'eclipse'
     id 'idea'
-    id 'net.neoforged.gradle.userdev' version '7.0.170'
+
+    id 'net.neoforged.moddev' version '2.0.141'
 }
 
 tasks.named('wrapper', Wrapper).configure {
@@ -13,12 +15,118 @@ version = mod_version
 group = mod_group_id
 
 repositories {
-    mavenLocal()
-    maven {
-        url = 'https://maven.bawnorton.com/releases'
-        content {
-            includeGroup 'com.github.bawnorton.mixinsquared'
+    mavenCentral()
+
+    exclusiveContent {
+        forRepository {
+            maven {
+                name = 'RyanHCode Maven'
+                url = 'https://maven.ryanhcode.dev/releases'
+            }
         }
+        filter {
+            includeGroup("foundry.imguimc")
+            includeGroup 'dev.ryanhcode.sable'
+            includeGroup 'dev.ryanhcode.sable-companion'
+        }
+    }
+
+    maven {
+        name = 'Create'
+        url = 'https://maven.createmod.net'
+    }
+
+    maven {
+        name = 'BlameJared Maven (CrT / Bookshelf)'
+        url = 'https://maven.blamejared.com'
+    }
+
+    maven {
+        name = 'Engine Room'
+        url = 'https://mvn.devos.one/releases'
+    }
+
+    maven {
+        name = 'Registrate Hidden'
+        url = 'https://maven.ithundxr.dev/hidden'
+    }
+
+    maven {
+        name = 'Registrate Snapshots'
+        url = 'https://maven.ithundxr.dev/snapshots'
+    }
+
+    maven {
+        name = 'tterrag'
+        url = 'https://maven.tterrag.com/'
+    }
+
+    maven {
+        name = 'Terraformers'
+        url = 'https://maven.terraformersmc.com/'
+    }
+
+    maven {
+        name = 'Architectury'
+        url = 'https://maven.architectury.dev/'
+    }
+
+    maven {
+        name = 'Shedaniel Maven'
+        url = 'https://maven.shedaniel.me/'
+    }
+
+    maven {
+        name = 'Modrinth'
+        url = 'https://api.modrinth.com/maven'
+        content {
+            includeGroup 'maven.modrinth'
+        }
+    }
+
+    maven {
+        name = 'Fuzs Mod Resources'
+        url = 'https://raw.githubusercontent.com/Fuzss/modresources/main/maven/'
+        content {
+            includeGroup 'fuzs.forgeconfigapiport'
+            includeGroup 'fuzs.forgeconfigscreens'
+        }
+    }
+
+    exclusiveContent {
+        forRepository {
+            maven {
+                name = 'CurseForge'
+                url = 'https://cursemaven.com'
+            }
+        }
+        filter {
+            includeGroup 'curse.maven'
+        }
+    }
+
+    maven {
+        url = 'https://maven.latvian.dev/releases'
+        content {
+            includeGroup 'dev.latvian.mods'
+            includeGroup 'dev.latvian.apps'
+        }
+    }
+
+    maven {
+        url = 'https://jitpack.io'
+        content {
+            includeGroup 'com.github.rtyley'
+        }
+    }
+
+    maven {
+        url = 'https://maven.wispforest.io/releases/'
+    }
+
+    maven {
+        name = 'Sinytra'
+        url = 'https://maven.sinytra.org/'
     }
 }
 
@@ -26,52 +134,119 @@ base {
     archivesName = mod_id
 }
 
-java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+}
 
-runs {
-    configureEach {
-        systemProperty 'forge.logging.markers', 'REGISTRIES'
-        systemProperty 'forge.logging.console.level', 'debug'
-        modSource project.sourceSets.main
+/*
+ * ModDevGradle configuration
+ */
+neoForge {
+    version = neo_version
+
+    runs {
+        configureEach {
+            systemProperty 'forge.logging.markers', 'REGISTRIES'
+            systemProperty 'forge.logging.console.level', 'debug'
+        }
+
+        client {
+            client()
+
+            systemProperty 'forge.enabledGameTestNamespaces', mod_id
+        }
+
+        server {
+            server()
+
+            systemProperty 'forge.enabledGameTestNamespaces', mod_id
+            programArgument '--nogui'
+        }
     }
 
-    client {
-        systemProperty 'forge.enabledGameTestNamespaces', project.mod_id
-    }
-
-    server {
-        systemProperty 'forge.enabledGameTestNamespaces', project.mod_id
-        argument '--nogui'
+    mods {
+        flashback_neoforge_fixed {
+            sourceSet sourceSets.main
+        }
     }
 }
 
 dependencies {
-    implementation "net.neoforged:neoforge:${neo_version}"
-
-    // Flashback 0.39.10 embeds MixinSquared Fabric 0.3.7-beta.1. Some native
-    // NeoForge mods (notably More Culling 1.0.11) still embed the NeoForge
-    // 0.2.0 wrapper, whose common classes are binary-incompatible with that
-    // Fabric plugin. Publishing the matching NeoForge wrapper lets JarJar's
-    // dependency resolver select one compatible common implementation.
-    jarJar implementation('com.github.bawnorton.mixinsquared:mixinsquared-neoforge:0.3.7-beta.1') {
+    /*
+     * Flashback MixinSquared compatibility
+     */
+    jarJar implementation(
+            'com.github.bawnorton.mixinsquared:mixinsquared-neoforge:0.3.7-beta.1'
+    ) {
         transitive = false
     }
 
-    // Connector remaps Flashback's Fabric intermediary-mapped jar to official Mojang mappings before
-    // loading it under NeoForge (see .cache/connector in a game instance running it); that remapped
-    // jar is what actually matches this project's mappings. Only used to compile against - never
-    // bundled or run.
-    compileOnly files("libs/Flashback-0.39.7-for-MC1.21.1_mapped_moj_1.21.1.jar")
+    /*
+     * Flashback compile dependency
+     *
+     * Connector-mapped Flashback JAR.
+     * Compile only: not bundled or run.
+     */
+    compileOnly files(
+            'libs/Flashback-0.39.10-for-MC1.21.1_mapped_moj_1.21.1.jar'
+    )
 
-    // Sable is a native NeoForge mod, already in official mappings. Only used to compile against -
-    // never bundled or run. sable-companion is its own math/pose types, jar-in-jar'd inside the main
-    // Sable jar (extracted here since Gradle can't reach into a jar-in-jar for a compile dependency).
-    compileOnly files("libs/sable-neoforge-1.21.1-2.0.5.jar")
-    compileOnly files("libs/sable-companion-common-1.21.1-1.6.0.jar")
+    /*
+     * Sable
+     */
+    compileOnly(
+            "dev.ryanhcode.sable:sable-neoforge-${minecraft_version}:${sable_version}"
+    )
+
+    runtimeOnly(
+            "dev.ryanhcode.sable:sable-neoforge-${minecraft_version}:${sable_version}"
+    )
+
+    /*
+     * Create
+     */
+    runtimeOnly(
+            "com.simibubi.create:create-${minecraft_version}:${create_version}"
+    ) {
+        transitive = false
+    }
+
+    /*
+     * Ponder
+     */
+    runtimeOnly(
+            "net.createmod.ponder:ponder-neoforge:${ponder_version}+mc${minecraft_version}"
+    )
+
+    /*
+     * Flywheel
+     */
+    runtimeOnly(
+            "dev.engine-room.flywheel:flywheel-neoforge-api-${minecraft_version}:${flywheel_version}"
+    )
+
+    runtimeOnly(
+            "dev.engine-room.flywheel:flywheel-neoforge-${minecraft_version}:${flywheel_version}"
+    )
+
+    /*
+     * Veil
+     */
+    runtimeOnly(
+            "foundry.veil:veil-neoforge-${minecraft_version}:${veil_version}"
+    ) {
+        exclude group: 'maven.modrinth'
+    }
+
+    runtimeOnly "org.sinytra:connector:${connector_version}"
+
+    runtimeOnly "org.sinytra.forgified-fabric-api:forgified-fabric-api:${ffapi_version}"
 }
 
 tasks.withType(ProcessResources).configureEach {
-    var replaceProperties = [
+    def replaceProperties = [
             minecraft_version      : minecraft_version,
             minecraft_version_range: minecraft_version_range,
             neo_version            : neo_version,
@@ -81,9 +256,10 @@ tasks.withType(ProcessResources).configureEach {
             mod_name               : mod_name,
             mod_license            : mod_license,
             mod_version            : mod_version,
-            mod_authors            : mod_authors,
+            mod_authors             : mod_authors,
             mod_description        : mod_description
     ]
+
     inputs.properties replaceProperties
 
     filesMatching(['META-INF/neoforge.mods.toml']) {

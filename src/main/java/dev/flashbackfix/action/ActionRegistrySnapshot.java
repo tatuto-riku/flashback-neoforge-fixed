@@ -4,6 +4,8 @@ import com.moulberry.flashback.action.Action;
 import com.moulberry.flashback.io.ReplayWriter;
 import com.moulberry.flashback.playback.ReplayServer;
 import dev.flashbackfix.ext.ReplayServerRegistryExt;
+import dev.flashbackfix.compat.ReplayBlockPaletteRemap;
+import dev.flashbackfix.compat.ReplayRegistryCompat;
 import io.netty.buffer.Unpooled;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -113,6 +115,7 @@ public final class ActionRegistrySnapshot implements Action {
             ResourceLocation registry = buf.readResourceLocation();
             snapshots.put(registry, RegistrySnapshot.STREAM_CODEC.decode(buf));
         }
+        ReplayBlockPaletteRemap.install(replayServer, snapshots.get(ReplayRegistryCompat.BLOCK_REGISTRY));
         ((ReplayServerRegistryExt) replayServer)
                 .flashbackNeoForgeFixed$applyBuiltInRegistrySnapshot(snapshots);
     }
