@@ -63,10 +63,14 @@ import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEquipmentPacket;
 import net.minecraft.network.protocol.game.ClientboundSetPassengersPacket;
 import net.minecraft.network.protocol.game.ClientboundSoundEntityPacket;
+import net.minecraft.network.protocol.game.ClientboundSoundPacket;
 import net.minecraft.network.protocol.game.ClientboundTakeItemEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundTeleportEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundUpdateAttributesPacket;
 import net.minecraft.network.protocol.game.ClientboundUpdateMobEffectPacket;
+import net.minecraft.core.Holder;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -117,6 +121,11 @@ public class MixinRecorder {
     /** Entity ids whose authoritative replay copy lives in Sable's remote plot grid on the viewer. */
     @Unique
     private volatile Set<Integer> flashbackNeoForgeFixed$plotEntityIds;
+
+    /** Sound event ids already reported as unencodable, so the drop is logged once per id. */
+    @Unique
+    private static final Set<String> FLASHBACK_NEOFORGE_FIXED$LOGGED_UNKNOWN_SOUNDS =
+            ConcurrentHashMap.newKeySet();
 
     // Flashback intentionally exposes this empty method as a snapshot extension point. Append the
     // original last-known block-entity update packets after chunk data so mod client-only fields are
@@ -327,12 +336,46 @@ public class MixinRecorder {
             return;
         }
 
+        // AsyncReplaySaver#writeGamePackets only guards its encode call for custom payloads; any
+        // other packet that fails to re-encode kills the whole writer task. Sound packets are the
+        // common offender: a mod can leave a Holder whose SoundEvent value is absent from the
+        // client's sound registry (rebuilt or server-only registration), and IdMap.getIdOrThrow
+        // then throws during the async write. Such a sound is unplayable in replay anyway, so
+        // replace it with a no-op write and drop it at flush time.
+        if (packet instanceof ClientboundSoundPacket || packet instanceof ClientboundSoundEntityPacket) {
+            Holder<SoundEvent> sound = packet instanceof ClientboundSoundPacket soundPacket
+                    ? soundPacket.getSound()
+                    : ((ClientboundSoundEntityPacket) packet).getSound();
+            if (!flashbackNeoForgeFixed$isKnownSoundEvent(sound)) {
+                this.flashbackNeoForgeFixed$orderedPacketWrites().put(packet, writer -> {
+                });
+                return;
+            }
+        }
+
         if (FlashbackNeoForgeFixed.isSableLoaded && this.flashbackNeoForgeFixed$isDirectSablePacket(packet)) {
             @SuppressWarnings("unchecked")
             Packet<? super ClientGamePacketListener> gamePacket = (Packet<? super ClientGamePacketListener>) packet;
             this.flashbackNeoForgeFixed$orderedPacketWrites().put(packet,
                     writer -> ActionForwardedGamePacket.write(writer, gamePacket));
         }
+    }
+
+    @Unique
+    private static boolean flashbackNeoForgeFixed$isKnownSoundEvent(Holder<SoundEvent> sound) {
+        ClientLevel level = Minecraft.getInstance().level;
+        if (level == null) {
+            // Nothing to check against; let the normal path try.
+            return true;
+        }
+        if (level.registryAccess().registryOrThrow(Registries.SOUND_EVENT).getId(sound.value()) != -1) {
+            return true;
+        }
+        String key = String.valueOf(sound.getKey());
+        if (FLASHBACK_NEOFORGE_FIXED$LOGGED_UNKNOWN_SOUNDS.add(key)) {
+            LOGGER.warn("Dropping unencodable sound packet: sound event {} is not in the client sound registry", key);
+        }
+        return false;
     }
 
     @Unique
