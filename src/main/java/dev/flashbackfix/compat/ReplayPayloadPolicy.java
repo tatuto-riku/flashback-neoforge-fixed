@@ -44,6 +44,10 @@ public final class ReplayPayloadPolicy {
      * excluding its namespace, so a future persistent-state packet is not silently discarded.
      */
     private static final Set<ResourceLocation> TRANSIENT_CLIENT_EFFECTS = Set.of(
+            // WorldEditCUI asks context.player() for the side before handling selection overlays.
+            // During replay login the viewer may not exist yet, even for a PLAY payload.
+            // Actual edits arrive separately as ordinary block and chunk updates.
+            id("worldedit", "cui"),
             // Cobblemon closes this radial interaction menu entirely on the original client. The
             // close event therefore has no matching server packet to record; replaying the open
             // response would leave the viewer trapped in the menu for the rest of playback.
